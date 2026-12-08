@@ -112,6 +112,14 @@ its own image, `ghcr.io/datum-labs/compute-network-demo-microvm`, which CI
 builds from `Dockerfile.datum` with the same tags as the container image. See
 [docs/publishing.md](../docs/publishing.md).
 
+This stack used to live in `unikernel/`, with objects named
+`global-mesh-unikernel`. Applying `microvm/` creates a second stack beside an
+old one rather than replacing it, so delete the old objects first:
+
+```sh
+kubectl delete httpproxy,networkservice,workload global-mesh-unikernel
+```
+
 ## Changing it afterwards
 
 Edit the objects in place. Updating the workload rolls the Instances; deleting
