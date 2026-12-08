@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# Unikernel-tier build, consumed by `datumctl compute build`, which packages the
-# final stage's filesystem into an EROFS rootfs and publishes it as a
-# kraftcloud/x86_64 OCI image.
+# MicroVM-tier build, consumed by `datumctl compute build`, which packages the
+# final stage's filesystem into an EROFS rootfs and publishes it as a Compute
+# image (an OCI index whose platform is datum/x86_64). CI does this in
+# .github/workflows/publish-microvm.yaml.
 #
 # This differs from the general-purpose Dockerfile in two ways that the
-# unikernel packager cares about:
+# MicroVM packager cares about:
 #   - The final stage is scratch. The rootfs is held in guest RAM, so every
 #     unused file in the base image costs memory at boot.
 #   - WORKDIR is left at /. The packager emulates a non-root WORKDIR by wrapping
