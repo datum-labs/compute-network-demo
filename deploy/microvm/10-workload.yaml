@@ -1,19 +1,19 @@
-# The same demo on the unikernel runtime class, as a second, independent stack.
+# The same demo on the microvm runtime class, as a second, independent stack.
 #
 # It exists so the two runtime classes can be shown side by side: the page is
 # identical, and the difference is only in how the Instance boots. Give it its
 # own name so it does not disturb the general-purpose stack, and its own
 # ingress (20-ingress.yaml in this directory) so it gets its own hostname.
 #
-# The image is NOT the one from ghcr.io/datum-labs/compute-network-demo. The
-# unikernel class does not select ordinary container images; it needs an OCI
-# image whose platform is kraftcloud/x86_64 and whose layer carries an EROFS
-# root filesystem. Build one yourself from Dockerfile.datum — see
-# docs/publishing.md in this repository — and put its reference here.
+# The image is NOT ghcr.io/datum-labs/compute-network-demo. The microvm class
+# does not boot ordinary container images; it needs a Compute image, built from
+# Dockerfile.datum by `datumctl compute build`. CI publishes one to
+# ghcr.io/datum-labs/compute-network-demo-microvm with the same tags as the
+# container image — see docs/publishing.md in this repository.
 apiVersion: compute.datumapis.com/v1alpha
 kind: Workload
 metadata:
-  name: global-mesh-unikernel
+  name: global-mesh-microvm
   namespace: default
 spec:
   placements:
@@ -31,16 +31,22 @@ spec:
         network:
           name: global-mesh
       runtime:
-        class: unikernel
+        class: microvm
         resources:
           instanceType: datumcloud/d1-standard-2
         sandbox:
+          # The published image pulls anonymously, so no pull secret is needed
+          # (docs/publishing.md says what to do if it does not). If you publish
+          # your own build to a private registry, create a
+          # kubernetes.io/dockerconfigjson Secret and name it here.
           # imagePullSecrets:
           # - name: registry-pull
           containers:
           - name: mesh
-            # FILL IN: a unikernel image you built and pushed yourself.
-            image: <REGISTRY>/<NAMESPACE>/compute-network-demo-unikernel:<TAG>
+            # `main` moves with the default branch. Pin a sha- tag, a release
+            # tag, or the @sha256 digest from the publish run for anything you
+            # intend to keep up.
+            image: ghcr.io/datum-labs/compute-network-demo-microvm:main
             ports:
             - name: http
               port: 8080

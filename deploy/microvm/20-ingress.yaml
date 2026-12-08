@@ -1,15 +1,15 @@
-# A separate entry point for the unikernel stack, so it can be opened alongside
+# A separate entry point for the MicroVM stack, so it can be opened alongside
 # the general-purpose one rather than replacing it.
 apiVersion: networking.datumapis.com/v1alpha
 kind: NetworkService
 metadata:
-  name: global-mesh-unikernel
+  name: global-mesh-microvm
   namespace: default
 spec:
   networkInterfaces:
     selector:
       matchLabels:
-        compute.datumapis.com/workload-name: global-mesh-unikernel
+        compute.datumapis.com/workload-name: global-mesh-microvm
   ports:
   - name: http
     port: 8080
@@ -20,13 +20,13 @@ spec:
 apiVersion: networking.datumapis.com/v1alpha
 kind: HTTPProxy
 metadata:
-  name: global-mesh-unikernel
+  name: global-mesh-microvm
   namespace: default
 spec:
   rules:
   - backends:
     - networkService:
-        name: global-mesh-unikernel
+        name: global-mesh-microvm
         port: http
       weight: 1
     matches:

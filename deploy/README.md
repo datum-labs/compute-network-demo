@@ -95,13 +95,22 @@ re-apply. The command that prints them is in the comment beside the variable.
 The page shows a small "Static peers" marker when it is running on that
 fallback, so it is never silently fibbing about where its view came from.
 
-## The unikernel tier
+## The MicroVM tier
 
-`unikernel/` is an optional second stack that runs the same demo on the
-`unikernel` runtime class, with its own workload name and its own hostname, so
-the two can be opened side by side. It needs an image built specially — see
-[docs/publishing.md](../docs/publishing.md) — and it shares the network from
+`microvm/` is an optional second stack that runs the same demo on the
+`microvm` runtime class, with its own workload name and its own hostname, so
+the two can be opened side by side. It shares the network from
 `00-network.yaml`.
+
+```sh
+kubectl apply -f microvm/10-workload.yaml
+kubectl apply -f microvm/20-ingress.yaml
+```
+
+The microvm class does not boot ordinary container images, so this stack uses
+its own image, `ghcr.io/datum-labs/compute-network-demo-microvm`, which CI
+builds from `Dockerfile.datum` with the same tags as the container image. See
+[docs/publishing.md](../docs/publishing.md).
 
 ## Changing it afterwards
 

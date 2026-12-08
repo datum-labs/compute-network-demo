@@ -1,0 +1,145 @@
+# Publishes the MicroVM image to ghcr.io/datum-labs/compute-network-demo-microvm.
+#
+# The microvm runtime class does not boot ordinary container images. It needs a
+# Compute image: an OCI index whose platform is datum/x86_64 and whose layer
+# carries the root filesystem. `datumctl compute build` produces one from
+# Dockerfile.datum. It builds on the Docker Engine's own BuildKit, so it runs on
+# a hosted runner as it is, and it pushes with the same Docker login as any
+# other image, so the workflow's built-in token is enough.
+#
+# Pull requests build the image without pushing it, so a change that breaks the
+# build shows up before it reaches main.
+name: publish-microvm
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  release:
+    types: [published]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/datum-labs/compute-network-demo-microvm
+  # The compute plugin release that builds the image, and the SHA-256 of its
+  # Linux x86_64 archive from that release's checksums.txt. Change both together.
+  DATUMCTL_COMPUTE_VERSION: v0.16.12
+  DATUMCTL_COMPUTE_SHA256: 2a185ad3257e8b35898e2a2a53ef55b87fc22df5280065d8e1396bedbb3e05b5
+
+jobs:
+  # Build only, for pull requests.
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install datumctl-compute
+        run: &install |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/datumctl-compute.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://github.com/datum-cloud/compute/releases/download/${DATUMCTL_COMPUTE_VERSION}/datumctl-compute_Linux_x86_64.tar.gz"
+          echo "${DATUMCTL_COMPUTE_SHA256}  ${archive}" | sha256sum --check --strict -
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf "$archive" -C "${RUNNER_TEMP}/bin" datumctl-compute
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          datumctl-compute build --analyze -f Dockerfile.datum \
+            --output "${RUNNER_TEMP}/compute-image.tar" .
+
+  publish:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+      ref: ${{ steps.push.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install datumctl-compute
+        run: *install
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same tags as the container image: an immutable sha- tag on every
+      # build, `main` on the default branch, and the version plus `latest` on
+      # release tags.
+      - name: Work out the tags
+        id: tags
+        run: |
+          set -euo pipefail
+          tags="sha-${GITHUB_SHA::12}"
+          case "${GITHUB_REF}" in
+            refs/heads/main)
+              tags="$tags main" ;;
+            refs/tags/v*)
+              tags="$tags ${GITHUB_REF#refs/tags/} latest" ;;
+          esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "$tags"
+
+      # Push once, under the sha- tag, then point the other tags at the same
+      # index. A copy from a single source is byte for byte, so every tag
+      # resolves to the one digest; the loop checks that it does.
+      - name: Build and push
+        id: push
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          read -r -a tags <<< "$TAGS"
+          first="${IMAGE}:${tags[0]}"
+
+          datumctl-compute build --analyze --push -f Dockerfile.datum \
+            --output "$first" .
+
+          digest="$(docker buildx imagetools inspect "$first" --format '{{.Manifest.Digest}}')"
+          for tag in "${tags[@]:1}"; do
+            docker buildx imagetools create --tag "${IMAGE}:${tag}" "${IMAGE}@${digest}"
+          done
+          for tag in "${tags[@]}"; do
+            got="$(docker buildx imagetools inspect "${IMAGE}:${tag}" --format '{{.Manifest.Digest}}')"
+            if [ "$got" != "$digest" ]; then
+              echo "::error::${IMAGE}:${tag} is ${got}, expected ${digest}"
+              exit 1
+            fi
+          done
+
+          {
+            echo "image=${IMAGE}"
+            echo "digest=${digest}"
+            echo "ref=${IMAGE}@${digest}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### MicroVM image"
+            echo
+            echo "Pin this reference:"
+            echo
+            echo '```'
+            echo "${IMAGE}@${digest}"
+            echo '```'
+            echo
+            echo "| Tag | Digest |"
+            echo "| --- | --- |"
+            for tag in "${tags[@]}"; do
+              echo "| \`${tag}\` | \`${digest}\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools inspect "${IMAGE}@${digest}"
